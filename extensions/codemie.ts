@@ -84,10 +84,6 @@ const COOKIE_SESSION_RECHECK_MS = 15 * 60 * 1000;
 const CODEMIE_SSO_REFRESH_URL_ENV = "CODEMIE_SSO_REFRESH_URL";
 // Default CodeMie instance — override with CODEMIE_BASE_URL.
 const DEFAULT_CODEMIE_URL = "https://codemie.lab.epam.com";
-// Bound every CodeMie discovery/lookup request so a slow or hung endpoint can
-// never stall the (now background) model discovery indefinitely.
-const CODIEMIE_FETCH_TIMEOUT_MS = 8_000;
-
 // Merge an optional external abort signal with a hard per-call timeout.
 const CODIEME_FETCH_TIMEOUT_MS = 8_000;
 
@@ -528,7 +524,9 @@ function readStoredOauth() {
       let apiUrl;
       try {
         apiUrl = JSON.parse(cred.refresh ?? "{}").apiUrl;
-      } catch {}
+      } catch {
+        // A malformed refresh record can still contain a usable access token.
+      }
       return { ...cred, apiUrl };
     });
     return pickLatestOauth(candidates);
@@ -633,7 +631,7 @@ async function probeCookieSession(apiUrl, credential, signal) {
       return { status: "invalid", credential: updated };
     }
     return { status: "unknown", credential: updated };
-  } catch (error) {
+  } catch {
     abortIfNeeded(signal);
     return { status: "unknown", credential };
   }
@@ -716,7 +714,7 @@ async function refreshWithEndpoint(baseUrl, credential, signal) {
       expires,
       state: nextState,
     });
-  } catch (error) {
+  } catch {
     abortIfNeeded(signal);
     return undefined;
   }
@@ -820,34 +818,77 @@ function routeModels(entries, apiUrl) {
   });
 }
 
-/** Seed model list used when no session/model-discovery is available yet. */
+/**
+ * Seed model list used before authenticated live discovery completes.
+ *
+ * Keep this aligned with the latest known catalog so a session that starts
+ * offline, before login, or against a temporarily unavailable API still has
+ * the current model ids. Live discovery remains authoritative and replaces
+ * this list once it succeeds.
+ */
 function seedModels() {
   const SEED_MODELS = [
-    // GPT
+    // GPT / OpenAI
     "gpt-4.1",
+    "gpt-4.1-mini",
     "gpt-5-2025-08-07",
     "gpt-5-mini-2025-08-07",
     "gpt-5-nano-2025-08-07",
     "gpt-5-1-codex-2025-11-13",
+    "gpt-5-2-2025-12-11",
     "gpt-5.4-2026-03-05",
+    "gpt-5.5-2026-04-24",
     "gpt-5.6-luna-2026-07-09",
-    // Reasoning
+    "gpt-5.6-sol-2026-07-09",
+    "gpt-5.6-terra-2026-07-09",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra-2026-10-26",
+    "o1",
     "o3-mini",
+    "o3-2025-04-16",
     "o4-mini-2025-04-16",
-    // Claude
-    "claude-haiku-4-5-20251001",
-    "claude-sonnet-4-6",
-    "claude-sonnet-5",
-    "claude-opus-4-6-20260205",
-    "claude-opus-5",
+    // DeepSeek
+    "deepseek-v4-pro",
     // Gemini
     "gemini-3-flash",
+    "gemini-3.1-flash-image",
     "gemini-3.1-pro",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
     "gemini-3.7-flash",
-    // Other
-    "deepseek-v4-pro",
-    "grok-4.6",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+    "gemini-nano-banana-2.1",
+    // Claude
+    "claude-4-5-sonnet-vertex",
+    "claude-sonnet-4-6-vertex",
+    "claude-opus-4-6-vertex",
+    "claude-4-5-sonnet",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "claude-opus-4-5-20251101",
+    "claude-opus-4-6-20260205",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-sonnet-4-5-20250929",
+    // Other providers
+    "qwen.qwen3-coder-30b-a3b-v1",
+    "qwen.qwen3-coder-480b-a35b-v1",
     "moonshotai.kimi-k2.5",
+    "grok-4.6",
+    // CodeMie routers / internal models
+    "sy-signal-gpt-v1",
+    "sy-signal-claude-v1",
+    "claude-router-standard",
+    "claude-router-premium",
+    "gpt-router-standard",
   ];
   return SEED_MODELS.map((id) => convertLlmModel({ deployment_name: id }));
 }
@@ -915,6 +956,7 @@ export default function (pi) {
           persistSession(cred);
           apiUrl = cred.apiUrl;
           oauthCreds = cred;
+          triggerBackgroundDiscover("login");
           return { refresh: cred.refresh, access: cred.access, expires: cred.expires };
         },
         async refreshToken(credentials, signal) {
@@ -982,7 +1024,9 @@ export default function (pi) {
             return cred;
           })();
           try {
-            return await oauthRefreshPromise;
+            const refreshedCredentials = await oauthRefreshPromise;
+            triggerBackgroundDiscover("session refresh");
+            return refreshedCredentials;
           } finally {
             oauthRefreshPromise = null;
           }
@@ -1293,8 +1337,19 @@ export default function (pi) {
 
   // ---- Background model discovery (non-blocking) --------------------------
   // Live discovery + cli project resolution run after startup so pi is usable
-  // immediately. Failures are silent — the seed list already registered stays.
-  setTimeout(() => backgroundDiscover().catch(() => {}), 100);
+  // immediately. Login and token refresh also call this trigger, because the
+  // extension may have started before OAuth credentials were available.
+  setTimeout(() => triggerBackgroundDiscover("startup"), 100);
+
+  function triggerBackgroundDiscover(reason) {
+    backgroundDiscover().catch((error) => {
+      console.error(
+        `[codemie] Model discovery failed after ${reason}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    });
+  }
 
   async function backgroundDiscover() {
     let bearer;
