@@ -9,6 +9,7 @@
     "llm-gateway"
   ],
   "license": "MIT",
+  "type": "module",
   "repository": {
     "type": "git",
     "url": "https://github.com/pgciq/pi-codemie"
@@ -17,16 +18,26 @@
     "extensions",
     "README.md"
   ],
+  "scripts": {
+    "test": "node --test --import ./test/setup.ts \"test/**/*.test.ts\"",
+    "test:coverage": "node --test --import ./test/setup.ts --experimental-test-coverage --test-coverage-include=\"extensions/**\" --test-coverage-lines=80 --test-coverage-functions=80 \"test/**/*.test.ts\""
+  },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
-    "typebox": "*"
+    "@earendil-works/pi-tui": "*"
   },
   "pi": {
     "extensions": [
       "./extensions"
     ]
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0"
   }
 }
