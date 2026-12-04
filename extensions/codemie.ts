@@ -64,7 +64,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 
 // Convert an absolute path to a clickable Markdown link. The TUI renders
 // `[label](url)` as an OSC 8 hyperlink, so the saved file opens in one click.
-function fileLink(p, label = p) {
+export function fileLink(p, label = p) {
   return `[${label}](${pathToFileURL(String(p)).href})`;
 }
 
@@ -97,7 +97,7 @@ const SUMMARIES_TIME_PERIOD = "current_month";
 // lookup needed). Off by default.
 const FORCE_NO_PROJECT = process.env.CODEMIE_FORCE_NO_PROJECT === "1";
 
-function withTimeout(signal, ms) {
+export function withTimeout(signal, ms) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), ms);
   const clear = () => clearTimeout(timer);
@@ -118,7 +118,7 @@ const CACHE_FILE = join(CACHE_DIR, "codemie-models.json");
 const GENERATED_IMAGE_DIR = join(CACHE_DIR, "codemie-generated-images");
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24h
 
-function loadCache(apiUrl) {
+export function loadCache(apiUrl) {
   try {
     if (!existsSync(CACHE_FILE)) return null;
     const data = JSON.parse(readFileSync(CACHE_FILE, "utf-8"));
@@ -131,7 +131,7 @@ function loadCache(apiUrl) {
   }
 }
 
-function saveCache(apiUrl, models, cliProject) {
+export function saveCache(apiUrl, models, cliProject) {
   try {
     let data = {};
     if (existsSync(CACHE_FILE)) {
@@ -152,7 +152,7 @@ function saveCache(apiUrl, models, cliProject) {
  * routes live under /code-assistant-api, so "https://host" becomes
  * "https://host/code-assistant-api".
  */
-function ensureApiBase(rawUrl) {
+export function ensureApiBase(rawUrl) {
   const base = rawUrl.replace(/\/+$/, "");
   return /\/code-assistant-api(\/|$)/i.test(base)
     ? base
@@ -160,7 +160,7 @@ function ensureApiBase(rawUrl) {
 }
 
 /** Inverse of ensureApiBase: recover the frontend URL from an API base. */
-function frontendFromApiBase(apiBase) {
+export function frontendFromApiBase(apiBase) {
   return apiBase.replace(/\/+$/, "").replace(/\/code-assistant-api\/?$/i, "");
 }
 
@@ -183,7 +183,7 @@ const RESPONSES_API_PATTERNS = [
   /^gpt-5\.6-/,
 ];
 
-function detectLimits(id) {
+export function detectLimits(id) {
   if (id.startsWith("claude")) return { contextWindow: 200000, maxTokens: 64000 };
   if (id.startsWith("gemini")) return { contextWindow: 1048576, maxTokens: 65536 };
   if (id.startsWith("gpt-4.1")) return { contextWindow: 1048576, maxTokens: 32768 };
@@ -197,7 +197,7 @@ function detectLimits(id) {
   return { contextWindow: 128000, maxTokens: 4096 };
 }
 
-function isReasoningModel(id) {
+export function isReasoningModel(id) {
   return (
     id.startsWith("claude") ||
     id.startsWith("gemini") ||
@@ -210,18 +210,18 @@ function isReasoningModel(id) {
   );
 }
 
-function isValidRate(value) {
+export function isValidRate(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 // CodeMie reports cost per token; Pi expects it per million tokens.
-function rate(perToken) {
+export function rate(perToken) {
   if (!isValidRate(perToken)) return 0;
   const perMillion = perToken * 1_000_000;
   return isValidRate(perMillion) ? perMillion : 0;
 }
 
-function convertLlmModel(model) {
+export function convertLlmModel(model) {
   const id = model.deployment_name || model.base_name || model.label;
 
   const entry = {
@@ -278,9 +278,9 @@ function convertLlmModel(model) {
   //                                 OBJECT, not an array: {tools, streaming,
   //                                 parallel_tool_calls, ...})
   // There is NO video/audio-generation field in CodeMie's schema, so those
-  // capability flags stay false. (Image generation is flagged here, but this
-  // extension does not yet route generation requests to a CodeMie image
-  // endpoint — that endpoint is not yet verified.)
+  // capability flags stay false. Models flagged for image generation are
+  // served through Chat Completions by `streamCodeMieImage`, which saves the
+  // images the gateway returns inline.
   const cmFeatures = model.features ?? {};
   entry.capabilities = {
     tools: cmFeatures.tools === true,
@@ -298,7 +298,7 @@ function convertLlmModel(model) {
 // SSO login flow (mirrors codemie-code's src/providers/plugins/sso/sso.auth.ts)
 // ---------------------------------------------------------------------------
 
-function decodeJwtExp(jwt) {
+export function decodeJwtExp(jwt) {
   try {
     const parts = jwt.split(".");
     if (parts.length !== 3) return undefined;
@@ -328,7 +328,7 @@ function openBrowser(url) {
  * Start a local callback server, hand the login URL to `onAuth`, and resolve
  * with the decoded `{ cookies }` payload once the browser calls back.
  */
-function waitForSsoCallback(codeMieUrl, onAuth) {
+export function waitForSsoCallback(codeMieUrl, onAuth) {
   return new Promise((resolve, reject) => {
     let timeoutHandle;
     let settled = false;
@@ -383,7 +383,7 @@ function waitForSsoCallback(codeMieUrl, onAuth) {
 }
 
 /** Resolve the real API base URL from /config.js (VITE_API_URL), like the CLI does. */
-async function resolveApiUrl(codeMieUrl, cookieString) {
+export async function resolveApiUrl(codeMieUrl, cookieString) {
   const apiBase = codeMieUrl.replace(/\/+$/, "");
   try {
     const res = await fetch(`${apiBase}/config.js`, {
@@ -401,7 +401,7 @@ async function resolveApiUrl(codeMieUrl, cookieString) {
 }
 
 /** Parse the state carried in pi's OAuth `refresh` field. */
-function credentialState(credential) {
+export function credentialState(credential) {
   try {
     const state = JSON.parse(credential?.refresh ?? "{}");
     return state && typeof state === "object" ? state : {};
@@ -410,23 +410,23 @@ function credentialState(credential) {
   }
 }
 
-function cookieStringFromCookies(cookies) {
+export function cookieStringFromCookies(cookies) {
   return Object.entries(cookies ?? {})
     .filter(([, value]) => value != null)
     .map(([key, value]) => `${key}=${value}`)
     .join(";");
 }
 
-function cookieStringFromCredential(credential) {
+export function cookieStringFromCredential(credential) {
   return cookieStringFromCookies(credentialState(credential).cookies);
 }
 
-function hasSessionCookie(credential) {
+export function hasSessionCookie(credential) {
   const cookies = credentialState(credential).cookies ?? {};
   return typeof cookies._oauth2_proxy === "string";
 }
 
-function jwtExpiryFromCredential(credential) {
+export function jwtExpiryFromCredential(credential) {
   const state = credentialState(credential);
   const cookieJwt = state.cookies?.codemie_access_token;
   return typeof cookieJwt === "string"
@@ -434,7 +434,7 @@ function jwtExpiryFromCredential(credential) {
     : decodeJwtExp(credential?.access ?? "");
 }
 
-function isAccessTokenExpired(credential) {
+export function isAccessTokenExpired(credential) {
   const expires = jwtExpiryFromCredential(credential);
   return typeof expires === "number" && Date.now() >= expires - 5 * 60 * 1000;
 }
@@ -444,7 +444,7 @@ function isAccessTokenExpired(credential) {
  * real gateway credential, so a JWT expiry must not force a browser login while
  * the cookie still passes an authenticated request.
  */
-function createOAuthCredential({ cookies, apiUrl, access, expires, state = {} }) {
+export function createOAuthCredential({ cookies, apiUrl, access, expires, state = {} }) {
   const nextCookies = { ...(cookies ?? {}) };
   const nextState = { ...state, cookies: nextCookies, apiUrl };
   const cookieString = cookieStringFromCookies(nextCookies);
@@ -474,7 +474,7 @@ function createOAuthCredential({ cookies, apiUrl, access, expires, state = {} })
 }
 
 /** Choose the freshest copy when pi has persisted the two provider ids apart. */
-function pickLatestOauth(...credentials) {
+export function pickLatestOauth(...credentials) {
   return credentials
     .flat()
     .filter((credential) => credential?.access && credential?.refresh)
@@ -486,7 +486,7 @@ function pickLatestOauth(...credentials) {
 }
 
 /** Full interactive SSO login → pi OAuthCredentials-shaped object. */
-async function performLogin(codeMieUrl, onAuth) {
+export async function performLogin(codeMieUrl, onAuth) {
   const token = await waitForSsoCallback(codeMieUrl, onAuth);
   const cookies = token.cookies ?? {};
   const cookieString = cookieStringFromCookies(cookies);
@@ -514,7 +514,7 @@ async function performLogin(codeMieUrl, onAuth) {
 // Credential storage (same file pi uses: ~/.pi/agent/auth.json)
 // ---------------------------------------------------------------------------
 
-function readStoredOauth() {
+export function readStoredOauth() {
   try {
     if (!existsSync(AUTH_FILE)) return undefined;
     const parsed = JSON.parse(readFileSync(AUTH_FILE, "utf8"));
@@ -536,7 +536,7 @@ function readStoredOauth() {
   }
 }
 
-function writeStoredOauth(credential) {
+export function writeStoredOauth(credential) {
   try {
     const existing = existsSync(AUTH_FILE)
       ? JSON.parse(readFileSync(AUTH_FILE, "utf8"))
@@ -567,20 +567,20 @@ function writeStoredOauth(credential) {
  * expiry alone must not trigger interactive login. Without a cookie, the
  * access-token expiry is authoritative.
  */
-function isRefreshDue(credential) {
+export function isRefreshDue(credential) {
   if (hasSessionCookie(credential)) {
     return !credential?.expires || Date.now() >= credential.expires - 5 * 60 * 1000;
   }
   return !credential?.expires || isAccessTokenExpired(credential) || Date.now() >= credential.expires - 5 * 60 * 1000;
 }
 
-function abortIfNeeded(signal) {
+export function abortIfNeeded(signal) {
   if (signal?.aborted) {
     throw signal.reason ?? new Error("CodeMie authentication refresh aborted");
   }
 }
 
-function setCookiesFromResponse(response) {
+export function setCookiesFromResponse(response) {
   const headers = response.headers;
   // getSetCookie() is available in Node's fetch implementation but is not
   // present in every Headers type pi may compile against.
@@ -598,7 +598,7 @@ function setCookiesFromResponse(response) {
   return cookies;
 }
 
-function credentialWithResponseCookies(credential, response) {
+export function credentialWithResponseCookies(credential, response) {
   const responseCookies = setCookiesFromResponse(response);
   if (Object.keys(responseCookies).length === 0) return credential;
   const state = credentialState(credential);
@@ -615,7 +615,7 @@ function credentialWithResponseCookies(credential, response) {
  * means the browser session is gone; a network/5xx result is inconclusive and
  * must not force an unnecessary browser login.
  */
-async function probeCookieSession(apiUrl, credential, signal) {
+export async function probeCookieSession(apiUrl, credential, signal) {
   const cookieString = cookieStringFromCredential(credential);
   if (!cookieString || !hasSessionCookie(credential)) return { status: "missing" };
   try {
@@ -637,7 +637,7 @@ async function probeCookieSession(apiUrl, credential, signal) {
   }
 }
 
-function refreshInfoFromCredential(credential) {
+export function refreshInfoFromCredential(credential) {
   const state = credentialState(credential);
   const refreshToken = state.refreshToken ?? state.refresh_token;
   const endpoint =
@@ -655,7 +655,7 @@ function refreshInfoFromCredential(credential) {
  * generally supplies neither, in which case this returns undefined and the
  * cookie probe below decides whether a browser login is actually needed.
  */
-async function refreshWithEndpoint(baseUrl, credential, signal) {
+export async function refreshWithEndpoint(baseUrl, credential, signal) {
   const { state, refreshToken, endpoint } = refreshInfoFromCredential(credential);
   if (!endpoint) return undefined;
   const refreshUrl = new URL(endpoint, `${baseUrl.replace(/\/+$/, "")}/`).href;
@@ -728,7 +728,7 @@ async function refreshWithEndpoint(baseUrl, credential, signal) {
  * unlike `!command` values, this needs no shell, which matters on Windows where
  * neither `cat` nor cmd built-ins like `type` are reliably spawnable.
  */
-function persistSession(credential) {
+export function persistSession(credential) {
   writeStoredOauth(credential);
   try {
     const cookieString = cookieStringFromCredential(credential);
@@ -748,7 +748,7 @@ function persistSession(credential) {
 // Model discovery
 // ---------------------------------------------------------------------------
 
-async function fetchCodeMieModels(apiUrl, { bearer, cookieString }) {
+export async function fetchCodeMieModels(apiUrl, { bearer, cookieString }) {
   const headers = {};
   if (cookieString) headers["Cookie"] = cookieString;
   else if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
@@ -778,7 +778,7 @@ async function fetchCodeMieModels(apiUrl, { bearer, cookieString }) {
  * (`GET {apiUrl}/v1/user`): `username`/`email` is the account's email, which
  * is also the LiteLLM project name (`<email>`, `<email> (cli)`, ...).
  */
-async function fetchCodeMieProject(apiUrl, { bearer, cookieString }) {
+export async function fetchCodeMieProject(apiUrl, { bearer, cookieString }) {
   const headers = {};
   if (cookieString) headers["Cookie"] = cookieString;
   else if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
@@ -805,7 +805,7 @@ async function fetchCodeMieProject(apiUrl, { bearer, cookieString }) {
  * OpenAI Chat Completions under /v1. Shared by both the `codemie` and
  * `codemie-cli` providers.
  */
-function routeModels(entries, apiUrl) {
+export function routeModels(entries, apiUrl) {
   return entries.map((entry) => {
     if (!entry.id.startsWith("claude")) {
       return { ...entry, compat: { ...entry.compat, supportsReasoningEffort: true } };
@@ -826,7 +826,7 @@ function routeModels(entries, apiUrl) {
  * the current model ids. Live discovery remains authoritative and replaces
  * this list once it succeeds.
  */
-function seedModels() {
+export function seedModels() {
   const SEED_MODELS = [
     // GPT / OpenAI
     "gpt-4.1",
@@ -1398,18 +1398,18 @@ export default function (pi) {
 
 const SORT_KEYS = { input: "input", output: "output", total: "total", context: "contextWindow" };
 
-function fmtRate(n) {
+export function fmtRate(n) {
   if (!n) return "free";
   return `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`;
 }
 
-function fmtSize(n) {
+export function fmtSize(n) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1000).toFixed(0)}K`;
   return String(n);
 }
 
-function buildPricesMarkdown(models, sortKey, desc) {
+export function buildPricesMarkdown(models, sortKey, desc) {
   const rows = models
     .map((m) => ({
       id: m.id,
@@ -1537,7 +1537,7 @@ function registerCapabilitiesCommand(pi) {
             `| ${row.id} | ${row.type} | ${row.reasoning || "—"} | ${row.vision || "—"} | ${row.image || "—"} | ${row.video || "—"} | ${row.audio || "—"} | ${row.tools || "—"} |`,
         ),
         "",
-        "_Capabilities are read from each deployment's CodeMie model metadata (multimodal / type / capabilities / supported_features)._",
+        "_Capabilities are read from each deployment's CodeMie model metadata (multimodal / supports_image_generation / features.tools)._",
       ].join("\n");
 
       if (ctx.mode === "tui") {
@@ -1562,7 +1562,7 @@ function registerCapabilitiesCommand(pi) {
 //  GET {apiUrl}/v1/analytics/budget_usage)
 // ---------------------------------------------------------------------------
 
-async function fetchBudgetUsage(apiUrl, headers) {
+export async function fetchBudgetUsage(apiUrl, headers) {
   const res = await fetch(`${apiUrl.replace(/\/+$/, "")}/v1/analytics/budget_usage`, {
     headers,
     redirect: "follow",
@@ -1583,7 +1583,7 @@ async function fetchBudgetUsage(apiUrl, headers) {
  * won't move for plain `codemie` usage. Used as a best-effort supplement to
  * `/codemie-usage`, not a replacement (it has no per-bucket $ breakdown).
  */
-async function fetchCliInsightsSummary(apiUrl, headers, timePeriod = "last_24_hours") {
+export async function fetchCliInsightsSummary(apiUrl, headers, timePeriod = "last_24_hours") {
   const res = await fetch(
     `${apiUrl.replace(/\/+$/, "")}/v1/analytics/cli-summary?time_period=${encodeURIComponent(timePeriod)}`,
     { headers, redirect: "follow" }
@@ -1601,7 +1601,7 @@ async function fetchCliInsightsSummary(apiUrl, headers, timePeriod = "last_24_ho
  * `budget_usage` row (see buildUsageMarkdown). Best-effort: its failure must
  * not block the budget table above.
  */
-async function fetchSummaries(apiUrl, headers, timePeriod = SUMMARIES_TIME_PERIOD) {
+export async function fetchSummaries(apiUrl, headers, timePeriod = SUMMARIES_TIME_PERIOD) {
   const base = `${apiUrl.replace(/\/+$/, "")}/v1/analytics/summaries`;
   const url = timePeriod ? `${base}?time_period=${encodeURIComponent(timePeriod)}` : base;
   const res = await fetch(url, { headers, redirect: "follow" });
@@ -1619,7 +1619,7 @@ async function fetchSummaries(apiUrl, headers, timePeriod = SUMMARIES_TIME_PERIO
 }
 
 /** Flatten `{ data: { metrics: [{ id, value }, ...] } }` into `{ id: value }`. */
-function summarizeCliInsights(payload) {
+export function summarizeCliInsights(payload) {
   const metrics = payload?.data?.metrics;
   if (!Array.isArray(metrics)) return undefined;
   const byId = {};
@@ -1631,7 +1631,7 @@ function summarizeCliInsights(payload) {
 
 /** Coerce a value to a finite number, tolerating string-encoded amounts
  * (e.g. "27.89" or "$27.89" — CodeMie sometimes returns numbers as strings). */
-function toFiniteNumber(v) {
+export function toFiniteNumber(v) {
   if (typeof v === "number") return v;
   if (typeof v === "string") {
     const s = v.replace(/[^0-9.\-]/g, "");
@@ -1643,7 +1643,7 @@ function toFiniteNumber(v) {
 }
 
 /** Best-effort JSON snapshot for diagnostics (never throws). */
-function safeDump(value) {
+export function safeDump(value) {
   try {
     return JSON.stringify(value).slice(0, 500);
   } catch {
@@ -1657,7 +1657,7 @@ function safeDump(value) {
  * (NOT an object keyed by metric name). Pull `total_money_spent` by matching the
  * metric `id`. Tolerates string-encoded `value`s.
  */
-function extractTotalSpent(payload) {
+export function extractTotalSpent(payload) {
   const metrics = payload?.data?.metrics;
   if (!Array.isArray(metrics)) return undefined;
   for (const m of metrics) {
@@ -1676,15 +1676,15 @@ function notifyOrPrint(ctx, message, level = "warning") {
   else console.log(message);
 }
 
-function fmtMoney(n) {
+export function fmtMoney(n) {
   return typeof n === "number" && Number.isFinite(n) ? `$${n.toFixed(2)}` : String(n ?? "");
 }
 
-function fmtPercent(n) {
+export function fmtPercent(n) {
   return typeof n === "number" && Number.isFinite(n) ? `${n.toFixed(1)}%` : String(n ?? "");
 }
 
-function fmtTimestamp(iso) {
+export function fmtTimestamp(iso) {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return String(iso ?? "");
   return new Date(t).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
@@ -1693,7 +1693,7 @@ function fmtTimestamp(iso) {
 /** Render an unknown JSON shape as markdown without assuming its schema:
  * a flat array of objects becomes a table, a plain object becomes a
  * key/value list, anything else is pretty-printed as a JSON code block. */
-function buildGenericMarkdown(data) {
+export function buildGenericMarkdown(data) {
   const lines = ["# CodeMie budget usage", ""];
 
   if (Array.isArray(data) && data.length > 0 && data.every((row) => row && typeof row === "object")) {
@@ -1727,7 +1727,7 @@ function buildGenericMarkdown(data) {
  * time_until_reset) as a friendly table; fall back to the generic renderer
  * for anything that doesn't match this exact shape.
  */
-function fmtNumber(n) {
+export function fmtNumber(n) {
   return typeof n === "number" && Number.isFinite(n) ? n.toLocaleString("en-US") : String(n ?? "");
 }
 
@@ -1738,7 +1738,7 @@ function fmtNumber(n) {
  * undefined if that fetch failed/was skipped — in which case only the link
  * is shown so /codemie-usage still degrades gracefully.
  */
-function buildInsightsSection(insights, dashboardUrl) {
+export function buildInsightsSection(insights, dashboardUrl) {
   const lines = [
     "",
     "## CLI channel (fast, near real-time)",
@@ -1766,7 +1766,7 @@ function buildInsightsSection(insights, dashboardUrl) {
   return lines.join("\n");
 }
 
-function buildUsageMarkdown(payload, insights, dashboardUrl, summaryTotal, summaryNote) {
+export function buildUsageMarkdown(payload, insights, dashboardUrl, summaryTotal, summaryNote) {
   const rows = payload?.data?.rows;
   if (!Array.isArray(rows) || rows.length === 0) {
     return buildGenericMarkdown(payload) + "\n" + buildInsightsSection(insights, dashboardUrl);
@@ -1925,12 +1925,12 @@ const USAGE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 // = premium-model usage. `bucket: "web"` sums every row EXCEPT "(cli)" (i.e.
 // what `codemie/*` spends); `bucket: "cli"` sums ONLY the "(cli)" row (i.e.
 // what `codemie-cli/*` spends).
-function isCliBucket(projectName) {
+export function isCliBucket(projectName) {
   return typeof projectName === "string" && /\(cli\)\s*$/i.test(projectName);
 }
 
 /** Aggregate the row(s) belonging to one billing bucket into one compact line. */
-function summarizeUsage(payload, theme, emoji, bucket) {
+export function summarizeUsage(payload, theme, emoji, bucket) {
   const rows = payload?.data?.rows;
   if (!Array.isArray(rows) || rows.length === 0) return undefined;
 

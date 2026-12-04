@@ -46,19 +46,29 @@ as-is by pi.
 
 ## File layout
 
-```
+```text
 extensions/codemie.ts   ← the entire extension (entry export default function (pi))
+test/                   ← node:test unit tests (not published)
+  setup.ts              ← preload: temporary home, cleared CODEMIE_* vars, fetch guard
+  helpers.ts            ← fake pi, fake ctx, fetch router, credential builders
+  *.test.ts             ← one file per concern
 README.md               ← user-facing docs (install, auth, billing, commands)
-package.json            ← pi extension manifest (no build/test scripts)
+package.json            ← pi extension manifest + test scripts (no build step)
 .github/workflows/publish.yml
 ```
 
 `package.json` key fields:
+
+- `type: "module"` — the extension and the tests are ES modules.
 - `pi.extensions: ["./extensions"]` — pi loads this dir on install.
 - `files: ["extensions", "README.md"]` — only these are published to npm.
-- `peerDependencies`: `@earendil-works/pi-coding-agent` (`*`) and `typebox` (`*`).
+- `peerDependencies`: `@earendil-works/pi-coding-agent`, `pi-ai` and `pi-tui`,
+  each `*` - the pi packages the extension imports.
+- `devDependencies`: `@earendil-works/pi-coding-agent`, `pi-ai` and `pi-tui`,
+  pinned to exact versions, for the tests only.
 - `publishConfig.registry`: `https://registry.npmjs.org/`.
-- **No `scripts`** (no build, lint, or test) — TypeScript is consumed directly by pi.
+- `scripts`: `test` and `test:coverage` only. There is no build or lint
+  step — TypeScript is consumed directly by pi.
 
 ## Key constants / endpoints (in `codemie.ts`)
 
@@ -131,7 +141,31 @@ make sure `extensions/` and `README.md` are the only files that matter (respect
 
 ## Testing / verification habits
 
-Behavior here is verified empirically against a live CodeMie account (the README
+Unit tests (Node 22.18 or later, for built-in TypeScript type stripping):
+
+```bash
+npm test                 # every test/**/*.test.ts with node --test
+npm run test:coverage    # same run; fails below 80% lines or 80% functions
+```
+
+- **Coverage gate**: `test:coverage` measures `extensions/**` only and fails
+  when line or function coverage of `extensions/codemie.ts` drops below 80%.
+  Branch coverage is reported, not gated.
+- **Isolation**: `test/setup.ts` is preloaded with `--import` into every test
+  process. It points `HOME` and `USERPROFILE` at a fresh temporary folder
+  before the extension loads, clears every `CODEMIE_*` variable, and aborts
+  the run if `os.homedir()` is not that folder — so tests never read or
+  rewrite the real `~/.pi/agent/auth.json`, cookie file or model cache.
+- **No network**: tests never call CodeMie. `fetch` is mocked per test through
+  a route table (`routeFetch` in `test/helpers.ts`) that fails the test on any
+  unexpected request, and the preload replaces the default `fetch` with one
+  that refuses every request. The only real socket is the extension's own
+  loopback SSO callback server, driven with local HTTP requests; no test opens
+  a browser.
+- Pure helpers are named exports of `extensions/codemie.ts` so tests import
+  them directly; pi uses only the default export.
+
+Behavior here is also verified empirically against a live CodeMie account (the README
 documents measured billing-channel and latency findings). When changing auth,
 billing headers, or model-routing logic, re-verify with a real request + before/
 after `/codemie-usage` comparison rather than assuming — the bucket-attribution
